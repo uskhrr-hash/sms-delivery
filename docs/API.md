@@ -86,6 +86,22 @@ Content-Type: application/json
 - Если в запросе передан `center_id` и для него есть **включённое** привязанное устройство — СМС уходит **только** с него (round-robin, если несколько SIM одного центра).
 - Устройство с привязкой **не** используется для других `center_id` и для сообщений без `center_id`.
 - Если для центра **нет** привязанного телефона — используется **общий пул** (устройства без `bind_center_id`).
+- Админка **«Центры Booking»** (`/admin/centers`): каталог из booking, вкл/выкл gate, привязка устройства без пересоздания телефонов.
+- Booking **не опрашивает** sms-api перед каждой СМС: снимок `gate_eligible` уходит push-ом на `POST …/api/sms-delivery/routing` (тот же `X-SMS-Delivery-Secret`, что у callback доставки).
+
+### GET /api/v1/routing/centers
+
+Страховочный pull снимка (Bearer API-ключ). Ответ:
+
+```json
+{
+  "event": "routing.snapshot",
+  "version": "1734038400",
+  "centers": [
+    {"center_id": 3, "gate_enabled": true, "has_device": true, "gate_eligible": true}
+  ]
+}
+```
 
 ### Успешный ответ — 200 OK
 

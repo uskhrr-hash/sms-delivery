@@ -12,10 +12,12 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db
-from app.models import ApiClient, Device, IncomingMessage, MessageStatus, OutboundMessage
+from app.models import ApiClient, BookingCenter, Device, IncomingMessage, MessageStatus, OutboundMessage
 from app.services.api_clients import create_client, mask_api_key, regenerate_key
 from app.services.diagnostics import collect_checks, enqueue_test_sms
 from app.services.gateway_stale_cleanup import cancel_stale_gateway_pending
+from app.services.booking_centers import list_booking_centers, sync_booking_centers
+from app.services.booking_routing import after_routing_changed, center_has_active_device
 from app.services.send_routing import normalize_center_id
 
 router = APIRouter(prefix='/admin', tags=['admin'])
@@ -201,6 +203,7 @@ def add_device(
         )
     try:
         db.commit()
+        after_routing_changed(db)
     except IntegrityError:
         db.rollback()
         request.session['device_error'] = 'Не удалось добавить: имя устройства уже занято'
@@ -242,6 +245,7 @@ def update_device(
     device.bind_center_label = bind_center_label.strip()
     try:
         db.commit()
+        after_routing_changed(db)
     except IntegrityError:
         db.rollback()
         request.session['device_error'] = (
@@ -305,7 +309,98 @@ def toggle_device(device_id: int, db: Session = Depends(get_db)) -> RedirectResp
     if device:
         device.enabled = not device.enabled
         db.commit()
+        after_routing_changed(db)
     return RedirectResponse('/admin/', status.HTTP_303_SEE_OTHER)
+
+
+@router.get('/centers', response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+def centers_page(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    sync_flash = request.session.pop('centers_sync_flash', None)
+    centers = list_booking_centers(db)
+    devices = db.scalars(select(Device).order_by(Device.sort_order, Device.id)).all()
+    devices_by_center: dict[str, list[Device]] = {}
+    for d in devices:
+        cid = (d.bind_center_id or '').strip()
+        if cid:
+            devices_by_center.setdefault(cid, []).append(d)
+    rows = []
+    for c in centers:
+        cid = c.center_id
+        rows.append(
+            {
+                'center': c,
+                'devices': devices_by_center.get(cid, []),
+                'has_device': center_has_active_device(db, cid),
+                'gate_eligible': c.gate_enabled and center_has_active_device(db, cid),
+            }
+        )
+    unbound = [d for d in devices if not (d.bind_center_id or '').strip()]
+    return templates.TemplateResponse(
+        request,
+        'centers.html',
+        {
+            'rows': rows,
+            'unbound_devices': unbound,
+            'devices': devices,
+            'sync_flash': sync_flash,
+        },
+    )
+
+
+@router.post('/centers/sync', dependencies=[Depends(require_admin)])
+def centers_sync(request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+    updated, new_rows = sync_booking_centers(db)
+    request.session['centers_sync_flash'] = f'Синхронизация: обновлено {updated}, новых {new_rows}'
+    after_routing_changed(db)
+    return RedirectResponse('/admin/centers', status.HTTP_303_SEE_OTHER)
+
+
+@router.post('/centers/{center_id}/toggle-gate', dependencies=[Depends(require_admin)])
+def centers_toggle_gate(center_id: str, db: Session = Depends(get_db)) -> RedirectResponse:
+    cid = normalize_center_id(center_id) or ''
+    if not cid:
+        return RedirectResponse('/admin/centers', status.HTTP_303_SEE_OTHER)
+    row = db.get(BookingCenter, cid)
+    if row is None:
+        row = BookingCenter(center_id=cid, gate_enabled=True)
+        db.add(row)
+    else:
+        row.gate_enabled = not row.gate_enabled
+    db.commit()
+    after_routing_changed(db)
+    return RedirectResponse('/admin/centers', status.HTTP_303_SEE_OTHER)
+
+
+@router.post('/centers/{center_id}/bind-device', dependencies=[Depends(require_admin)])
+def centers_bind_device(
+    center_id: str,
+    db: Session = Depends(get_db),
+    device_id: int = Form(...),
+) -> RedirectResponse:
+    cid = normalize_center_id(center_id) or ''
+    device = db.get(Device, device_id)
+    if not cid or not device:
+        return RedirectResponse('/admin/centers', status.HTTP_303_SEE_OTHER)
+    center = db.get(BookingCenter, cid)
+    label = ''
+    if center:
+        label = (center.name or center.address or '').strip()
+    elif (device.bind_center_label or '').strip():
+        label = device.bind_center_label.strip()
+    device.bind_center_id = cid
+    if label:
+        device.bind_center_label = label
+    if center is None:
+        db.add(BookingCenter(center_id=cid, name=label, gate_enabled=True))
+    db.commit()
+    after_routing_changed(db)
+    return RedirectResponse('/admin/centers', status.HTTP_303_SEE_OTHER)
+
+
+@router.post('/centers/push-routing', dependencies=[Depends(require_admin)])
+def centers_push_routing(db: Session = Depends(get_db)) -> RedirectResponse:
+    after_routing_changed(db)
+    return RedirectResponse('/admin/centers', status.HTTP_303_SEE_OTHER)
 
 
 @router.get('/messages', response_class=HTMLResponse, dependencies=[Depends(require_admin)])

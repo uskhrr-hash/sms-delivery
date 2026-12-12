@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>Центры Booking — SMS Delivery</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 1100px; margin: 2rem auto; padding: 0 1rem; }
+    nav a { margin-right: 1rem; }
+    table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
+    th, td { border: 1px solid #ddd; padding: .45rem .6rem; text-align: left; vertical-align: top; }
+    .muted { color: #666; font-size: .9rem; }
+    .ok { color: #060; }
+    .no { color: #a00; }
+    form.inline { display: inline; }
+  </style>
+</head>
+<body>
+  <nav>
+    <strong>SMS Delivery</strong>
+    <a href="/admin/">Главная</a>
+    <a href="/admin/centers"><strong>Центры</strong></a>
+    <a href="/admin/clients">API-клиенты</a>
+    <a href="/admin/test">Тест</a>
+    <a href="/admin/logout">Выход</a>
+  </nav>
+
+  <h1>Центры Booking (service_center.id)</h1>
+  <p class="muted">Устройства на главной <strong>не пересоздаём</strong> — здесь только привязка и вкл/выкл gate для booking. После изменений снимок уходит в booking по webhook.</p>
+
+  {% if sync_flash %}
+  <p class="muted">{{ sync_flash }}</p>
+  {% endif %}
+
+  <p>
+    <form class="inline" method="post" action="/admin/centers/sync"><button type="submit">Синхронизировать каталог из booking</button></form>
+    <form class="inline" method="post" action="/admin/centers/push-routing"><button type="submit">Отправить снимок в booking</button></form>
+  </p>
+
+  <table>
+    <tr>
+      <th>ID</th><th>Название</th><th>Адрес</th><th>Gate для booking</th><th>Устройства</th><th>Eligible</th><th></th>
+    </tr>
+    {% for row in rows %}
+    {% set c = row.center %}
+    <tr>
+      <td><code>{{ c.center_id }}</code></td>
+      <td>{{ c.name or '—' }}</td>
+      <td>{{ c.address or '—' }}</td>
+      <td>{{ 'вкл' if c.gate_enabled else 'выкл' }}</td>
+      <td>
+        {% if row.devices %}
+          {% for d in row.devices %}
+            {{ d.name }}{% if not d.enabled %} <span class="no">(выкл)</span>{% endif %}{% if not loop.last %}, {% endif %}
+          {% endfor %}
+        {% else %}
+          <span class="muted">нет привязки</span>
+        {% endif %}
+      </td>
+      <td>{% if row.gate_eligible %}<span class="ok">да</span>{% else %}<span class="no">нет</span>{% endif %}</td>
+      <td>
+        <form class="inline" method="post" action="/admin/centers/{{ c.center_id }}/toggle-gate">
+          <button type="submit">{{ 'Выключить gate' if c.gate_enabled else 'Включить gate' }}</button>
+        </form>
+        {% if unbound_devices %}
+        <form class="inline" method="post" action="/admin/centers/{{ c.center_id }}/bind-device">
+          <select name="device_id" required>
+            <option value="">Привязать устройство…</option>
+            {% for d in unbound_devices %}
+            <option value="{{ d.id }}">{{ d.name }}</option>
+            {% endfor %}
+          </select>
+          <button type="submit">OK</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7" class="muted">Нет строк — нажмите «Синхронизировать каталог из booking» или добавьте устройство с привязкой на главной.</td></tr>
+    {% endfor %}
+  </table>
+
+  {% if unbound_devices %}
+  <h2>Устройства без центра</h2>
+  <p class="muted">Выберите центр в таблице выше или укажите ID на главной в форме устройства.</p>
+  <ul>
+    {% for d in unbound_devices %}
+    <li>{{ d.name }} (id={{ d.id }})</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</body>
+</html>

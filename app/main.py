@@ -10,11 +10,14 @@ from starlette.middleware.sessions import SessionMiddleware
 from app.admin.routes import router as admin_router
 from app.api.health import router as health_router
 from app.api.messages import router as messages_router
+from app.api.routing import router as routing_router
 from app.api.webhooks import router as webhooks_router
 from app.config import get_settings
 from app.database import init_db
 from app.database import SessionLocal
 from app.services.api_clients import seed_clients_from_env
+from app.services.booking_centers import bootstrap_centers_from_devices, sync_booking_centers
+from app.services.booking_routing import push_routing_snapshot_to_booking
 from app.services.gateway_delivery_sync import sync_pending_from_gateway
 from app.services.gateway_webhooks import ensure_delivery_webhooks_registered
 from app.worker import worker_loop
@@ -28,6 +31,9 @@ async def lifespan(app: FastAPI):
     db = SessionLocal()
     try:
         seed_clients_from_env(db)
+        bootstrap_centers_from_devices(db)
+        sync_booking_centers(db)
+        push_routing_snapshot_to_booking(db)
         await ensure_delivery_webhooks_registered(db)
         await sync_pending_from_gateway(db, limit=250)
     finally:
@@ -45,6 +51,7 @@ def create_app() -> FastAPI:
     app.add_middleware(SessionMiddleware, secret_key=settings.admin_password + '-session')
     app.include_router(health_router)
     app.include_router(messages_router)
+    app.include_router(routing_router)
     app.include_router(webhooks_router)
     app.include_router(admin_router)
     return app

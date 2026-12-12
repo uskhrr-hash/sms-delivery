@@ -87,6 +87,18 @@ class IncomingMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class BookingCenter(Base):
+    """Кэш service_center из booking; gate_enabled — разрешение маршрута для клиента."""
+
+    __tablename__ = 'booking_centers'
+
+    center_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), default='')
+    address: Mapped[str] = mapped_column(String(300), default='')
+    gate_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class ApiClient(Base):
     """Сайт / магазин с API-ключом для отправки СМС."""
 

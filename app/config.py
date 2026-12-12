@@ -27,6 +27,11 @@ class Settings(BaseSettings):
     public_base_url: str = 'http://localhost:8000'
     callback_secret: str = ''
 
+    # Каталог центров booking (публичный GET /api/centers или свой URL).
+    booking_centers_url: str = 'https://booking.shinaufa.ru/api/centers'
+    # Push снимка маршрутизации gate → booking (без проверки перед каждой СМС).
+    booking_routing_callback_url: str = ''
+
     worker_poll_sec: float = 3.0
     max_send_attempts: int = 3
 
