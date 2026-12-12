@@ -3,8 +3,10 @@ from __future__ import annotations
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.admin.routes import router as admin_router
@@ -23,6 +25,8 @@ from app.services.gateway_webhooks import ensure_delivery_webhooks_registered
 from app.worker import worker_loop
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(name)s: %(message)s')
+
+_FAVICON_PATH = Path(__file__).resolve().parent / 'admin' / 'static' / 'favicon.svg'
 
 
 @asynccontextmanager
@@ -54,6 +58,11 @@ def create_app() -> FastAPI:
     app.include_router(routing_router)
     app.include_router(webhooks_router)
     app.include_router(admin_router)
+
+    @app.get('/favicon.ico', include_in_schema=False)
+    async def favicon() -> FileResponse:
+        return FileResponse(_FAVICON_PATH, media_type='image/svg+xml')
+
     return app
 
 
