@@ -1,44 +1,34 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-  <meta charset="utf-8">
-  <title>Исходящие — SMS Delivery</title>
-  <style>
-    body { font-family: system-ui, sans-serif; max-width: 1200px; margin: 2rem auto; padding: 0 1rem; }
-    nav a { margin-right: 1rem; }
-    table { width: 100%; border-collapse: collapse; font-size: .85rem; }
-    th, td { border: 1px solid #ddd; padding: .35rem .5rem; vertical-align: top; }
-    .err { color: #b00020; max-width: 180px; word-break: break-word; }
-    .ok { color: #2e7d32; }
-  </style>
-</head>
-<body>
-  <nav>
-    <a href="/admin/">← Панель</a>
-    <a href="/admin/clients">API-клиенты</a>
-    <a href="/admin/test">Тест</a>
-    <a href="/admin/incoming">Входящие</a>
-  </nav>
-  <h1>Исходящие (последние 200)</h1>
-  <table>
-    <tr>
-      <th>Время</th><th>Статус</th><th>Доставка</th><th>Телефон</th><th>Текст</th>
-      <th>Источник</th><th>Центр</th><th>Устр.</th><th>Ошибка</th><th>Callback</th>
-    </tr>
-    {% for m in messages %}
-    <tr>
-      <td>{{ m.created_at }}</td>
-      <td>{{ m.status.value }}</td>
-      <td class="{{ 'ok' if m.delivery_status.value == 'delivered' else '' }}">{{ m.delivery_status.value }}</td>
-      <td>{{ m.phone }}</td>
-      <td>{{ m.text[:80] }}{% if m.text|length > 80 %}…{% endif %}</td>
-      <td>{{ m.source }} / {{ m.ref_id }}</td>
-      <td>{{ m.center_id or '—' }}</td>
-      <td>{{ m.device_id or '—' }}</td>
-      <td class="err">{{ m.delivery_error or m.last_error or '' }}</td>
-      <td>{{ 'да' if m.callback_at else '—' }}</td>
-    </tr>
-    {% endfor %}
+{% extends "base.html" %}
+{% block title %}Исходящие — SMS Delivery{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Исходящие</h1>
+  <p class="lead">Последние 200 сообщений в очереди и истории.</p>
+</div>
+<div class="table-wrap">
+  <table class="data" style="font-size:0.82rem">
+    <thead>
+      <tr>
+        <th>Время</th><th>Статус</th><th>Доставка</th><th>Телефон</th><th>Текст</th>
+        <th>Источник</th><th>Центр</th><th>Устр.</th><th>Ошибка</th><th>CB</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for m in messages %}
+      <tr>
+        <td class="muted" style="white-space:nowrap">{{ m.created_at }}</td>
+        <td>{{ m.status.value }}</td>
+        <td class="{{ 'ok' if m.delivery_status.value == 'delivered' else '' }}">{{ m.delivery_status.value }}</td>
+        <td><code>{{ m.phone }}</code></td>
+        <td>{{ m.text[:72] }}{% if m.text|length > 72 %}…{% endif %}</td>
+        <td class="muted">{{ m.source }}{% if m.ref_id %} / {{ m.ref_id }}{% endif %}</td>
+        <td>{{ m.center_id or '—' }}</td>
+        <td>{{ m.device_id or '—' }}</td>
+        <td class="err">{{ m.delivery_error or m.last_error or '' }}</td>
+        <td>{% if m.callback_at %}<span class="ok">✓</span>{% else %}—{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
   </table>
-</body>
-</html>
+</div>
+{% endblock %}
