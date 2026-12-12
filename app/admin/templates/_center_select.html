@@ -1,0 +1,13 @@
+{% macro center_select_field(selected_id) %}
+<label>Шинный центр
+  <select name="bind_center" style="min-width:16rem;max-width:32rem">
+    <option value="">— общий пул —</option>
+    {% for c in booking_centers %}
+    <option value="{{ c.center_id }}" {% if selected_id == c.center_id %}selected{% endif %}>{{ center_select_label(c) }}</option>
+    {% endfor %}
+    {% if selected_id and not center_by_id.get(selected_id) %}
+    <option value="{{ selected_id }}" selected>#{{ selected_id }} (нет в каталоге)</option>
+    {% endif %}
+  </select>
+</label>
+{% endmacro %}

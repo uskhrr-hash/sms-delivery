@@ -73,7 +73,7 @@
 {% if unbound_devices %}
 <div class="card" style="margin-top:1.25rem">
   <h2>Устройства без центра</h2>
-  <p class="muted">Привяжите из таблицы выше или укажите ID центра на главной.</p>
+  <p class="muted">Привяжите из таблицы выше или выберите «Шинный центр» на главной у устройства.</p>
   <ul class="muted">
     {% for d in unbound_devices %}
     <li><strong>{{ d.name }}</strong> <span class="muted">#{{ d.id }}</span></li>

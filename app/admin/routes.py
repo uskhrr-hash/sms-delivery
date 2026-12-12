@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import secrets
+from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -16,12 +18,27 @@ from app.models import ApiClient, BookingCenter, Device, IncomingMessage, Messag
 from app.services.api_clients import create_client, mask_api_key, regenerate_key
 from app.services.diagnostics import collect_checks, enqueue_test_sms
 from app.services.gateway_stale_cleanup import cancel_stale_gateway_pending
-from app.services.booking_centers import list_booking_centers, sync_booking_centers
+from app.services.booking_centers import (
+    center_select_label,
+    list_booking_centers,
+    resolve_device_center_bind,
+    sync_booking_centers,
+)
 from app.services.booking_routing import after_routing_changed, center_has_active_device
 from app.services.send_routing import normalize_center_id
 
 router = APIRouter(prefix='/admin', tags=['admin'])
 templates = Jinja2Templates(directory=str(Path(__file__).resolve().parent / 'templates'))
+templates.env.globals['center_select_label'] = center_select_label
+
+_UTC = timezone.utc
+_LOCAL_TZ = ZoneInfo('Asia/Yekaterinburg')
+
+
+def _current_month_start_utc() -> datetime:
+    now_local = datetime.now(_LOCAL_TZ)
+    start_local = now_local.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    return start_local.astimezone(_UTC)
 
 
 def parse_sim_number(raw: str) -> int | None:
@@ -78,20 +95,24 @@ def dashboard(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
                 OutboundMessage.status == MessageStatus.QUEUED
             )
         ),
-        'sent_today': db.scalar(
+        'sent_total': db.scalar(
             select(func.count()).select_from(OutboundMessage).where(
                 OutboundMessage.status == MessageStatus.SENT
             )
         ),
-        'failed': db.scalar(
+        'failed_month': db.scalar(
             select(func.count()).select_from(OutboundMessage).where(
-                OutboundMessage.status == MessageStatus.FAILED
+                OutboundMessage.status == MessageStatus.FAILED,
+                OutboundMessage.created_at >= _current_month_start_utc(),
             )
         ),
         'incoming_new': db.scalar(
             select(func.count()).select_from(IncomingMessage).where(IncomingMessage.processed.is_(False))
         ),
     }
+    sync_booking_centers(db)
+    booking_centers = list_booking_centers(db)
+    center_by_id = {c.center_id: c for c in booking_centers}
     devices = db.scalars(select(Device).order_by(Device.sort_order, Device.id)).all()
     device_error = request.session.pop('device_error', None)
     cleanup_flash = request.session.pop('gateway_cleanup_stats', None)
@@ -101,6 +122,8 @@ def dashboard(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
         {
             'stats': stats,
             'devices': devices,
+            'booking_centers': booking_centers,
+            'center_by_id': center_by_id,
             'settings': get_settings(),
             'device_error': device_error,
             'cleanup_flash': cleanup_flash,
@@ -143,16 +166,14 @@ def add_device(
     sort_order: int = Form(0),
     sim_slots: str = Form('1'),
     sim_number: str = Form('auto'),
-    bind_center_id: str = Form(''),
-    bind_center_label: str = Form(''),
+    bind_center: str = Form(''),
 ) -> RedirectResponse:
     base_name = name.strip()
     gw_id = gateway_device_id.strip()
     gw_user = gateway_username.strip()
     gw_pass = gateway_password.strip()
     dual = sim_slots.strip() == '2'
-    bind_cid = normalize_center_id(bind_center_id) or ''
-    bind_lbl = bind_center_label.strip()
+    bind_cid, bind_lbl = resolve_device_center_bind(db, bind_center)
 
     if dual:
         second_name = name_sim2.strip() or f'{base_name}-sim2'
@@ -222,8 +243,7 @@ def update_device(
     phone_label: str = Form(''),
     sort_order: int = Form(0),
     sim_number: str = Form('auto'),
-    bind_center_id: str = Form(''),
-    bind_center_label: str = Form(''),
+    bind_center: str = Form(''),
 ) -> RedirectResponse:
     device = db.get(Device, device_id)
     if not device:
@@ -241,8 +261,9 @@ def update_device(
     device.phone_label = phone_label.strip()
     device.sort_order = sort_order
     device.sim_number = sim
-    device.bind_center_id = normalize_center_id(bind_center_id) or ''
-    device.bind_center_label = bind_center_label.strip()
+    bind_cid, bind_lbl = resolve_device_center_bind(db, bind_center)
+    device.bind_center_id = bind_cid
+    device.bind_center_label = bind_lbl
     try:
         db.commit()
         after_routing_changed(db)
@@ -293,6 +314,8 @@ def add_sibling_sim(
             sort_order=device.sort_order + 1,
             sim_number=other_sim,
             enabled=False,
+            bind_center_id=device.bind_center_id,
+            bind_center_label=device.bind_center_label,
         )
     )
     try:

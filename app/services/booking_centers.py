@@ -134,3 +134,35 @@ def sync_booking_centers(db: Session) -> tuple[int, int]:
 
 def list_booking_centers(db: Session) -> list[BookingCenter]:
     return list(db.scalars(select(BookingCenter).order_by(BookingCenter.center_id)).all())
+
+
+def center_short_label(center: BookingCenter) -> str:
+    name = (center.name or '').strip()
+    address = (center.address or '').strip()
+    if name and address:
+        return f'{name}, {address}'
+    return name or address or center.center_id
+
+
+def center_select_label(center: BookingCenter) -> str:
+    short = center_short_label(center)
+    cid = center.center_id
+    if short == cid:
+        return f'#{cid}'
+    return f'#{cid} — {short}'
+
+
+def resolve_device_center_bind(db: Session, center_id_raw: str) -> tuple[str, str]:
+    """ID центра + подпись для устройства из каталога booking."""
+    from app.services.send_routing import normalize_center_id
+
+    cid = normalize_center_id(center_id_raw) or ''
+    if not cid:
+        return '', ''
+    row = db.get(BookingCenter, cid)
+    if row is None:
+        return cid, ''
+    label = center_short_label(row)
+    if len(label) > 200:
+        label = label[:197] + '...'
+    return cid, label
