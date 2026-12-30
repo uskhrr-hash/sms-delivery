@@ -67,6 +67,7 @@ def notify_client_if_needed(db: Session, msg: OutboundMessage, *, event: str) ->
             )
             return
         msg.callback_at = datetime.now(UTC)
+        db.commit()
         logger.info('Callback sent message=%s event=%s url=%s', msg.id, event, url)
     except Exception as exc:
         logger.warning('Callback error message=%s url=%s: %s', msg.id, url, exc)
@@ -79,6 +80,11 @@ def mark_delivery_failed(
     error: str,
     callback_event: str = 'delivery.failed',
 ) -> None:
+    # A webhook may have committed while the poller was waiting on the gateway.
+    db.refresh(msg, with_for_update=True)
+    if msg.delivered_at or msg.delivery_status in (DeliveryStatus.DELIVERED, DeliveryStatus.FAILED):
+        db.commit()
+        return
     msg.delivery_status = DeliveryStatus.FAILED
     msg.delivery_error = error[:2000]
     if msg.status != MessageStatus.FAILED:
@@ -91,6 +97,12 @@ def mark_delivery_failed(
 
 
 def mark_delivery_delivered(db: Session, msg: OutboundMessage) -> None:
+    db.refresh(msg, with_for_update=True)
+    if msg.delivered_at or msg.delivery_status == DeliveryStatus.DELIVERED:
+        db.commit()
+        return
+    msg.status = MessageStatus.SENT
+    msg.last_error = None
     msg.delivery_status = DeliveryStatus.DELIVERED
     msg.delivery_error = None
     msg.delivered_at = datetime.now(UTC)

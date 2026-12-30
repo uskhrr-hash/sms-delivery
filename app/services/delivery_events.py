@@ -65,7 +65,9 @@ def handle_gateway_delivery_event(db: Session, data: dict) -> dict:
     inner = payload.payload or {}
 
     if event == 'sms:sent':
-        msg.delivery_status = DeliveryStatus.SENT_TO_CARRIER
+        db.refresh(msg, with_for_update=True)
+        if msg.delivery_status == DeliveryStatus.PENDING and not msg.delivered_at:
+            msg.delivery_status = DeliveryStatus.SENT_TO_CARRIER
         db.commit()
         return {'ok': True, 'message_id': msg.id, 'delivery_status': msg.delivery_status.value}
 
@@ -77,6 +79,6 @@ def handle_gateway_delivery_event(db: Session, data: dict) -> dict:
     if event == 'sms:failed':
         if msg.delivery_status != DeliveryStatus.DELIVERED:
             mark_delivery_failed(db, msg, error=_extract_failure_reason(inner))
-        return {'ok': True, 'message_id': msg.id, 'delivery_status': DeliveryStatus.FAILED.value}
+        return {'ok': True, 'message_id': msg.id, 'delivery_status': msg.delivery_status.value}
 
     return {'ok': True, 'ignored': event}

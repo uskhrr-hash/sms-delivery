@@ -20,7 +20,7 @@ from app.database import SessionLocal
 from app.services.api_clients import seed_clients_from_env
 from app.services.booking_centers import bootstrap_centers_from_devices, sync_booking_centers
 from app.services.booking_routing import push_routing_snapshot_to_booking
-from app.services.gateway_delivery_sync import sync_pending_from_gateway
+from app.services.gateway_delivery_sync import delivery_sync_loop
 from app.services.gateway_webhooks import ensure_delivery_webhooks_registered
 from app.worker import worker_loop
 
@@ -39,14 +39,16 @@ async def lifespan(app: FastAPI):
         sync_booking_centers(db)
         push_routing_snapshot_to_booking(db)
         await ensure_delivery_webhooks_registered(db)
-        await sync_pending_from_gateway(db, limit=250)
     finally:
         db.close()
     stop_event = asyncio.Event()
     task = asyncio.create_task(worker_loop(stop_event))
-    yield
-    stop_event.set()
-    await task
+    sync = asyncio.create_task(delivery_sync_loop(stop_event))
+    try:
+        yield
+    finally:
+        stop_event.set()
+        await asyncio.gather(task, sync)
 
 
 def create_app() -> FastAPI:
